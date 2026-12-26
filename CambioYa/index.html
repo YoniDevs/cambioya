@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="es" data-view-mode="auto">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CambioYa — Conversor de Divisas</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="splash-overlay" class="splash-overlay" aria-hidden="true">
+    <div class="splash-bloom"></div>
+    <div class="splash-brand">
+      <div class="splash-logo-mark">CY</div>
+      <div class="splash-wordmark">CambioYa</div>
+      <div class="splash-sub">Tasas &amp; Conversión al Instante</div>
+    </div>
+  </div>
+
+  <div id="app-shell" class="app-shell is-blurred">
+    <header class="top-header">
+      <div class="brand-center">
+        <div class="brand-badge" aria-hidden="true">CY</div>
+        <h1 class="brand-title">CambioYa</h1>
+      </div>
+
+      <div class="mode-switch" role="group" aria-label="Modo de visualización">
+        <button type="button" class="mode-btn is-active" data-mode="auto">Auto</button>
+        <button type="button" class="mode-btn" data-mode="phone">Modo Teléfono</button>
+        <button type="button" class="mode-btn" data-mode="pc">Modo PC</button>
+      </div>
+    </header>
+
+    <main class="converter-stage">
+      <section class="converter-card" aria-label="Conversor de divisas">
+        <div class="currency-tabs" role="tablist" aria-label="Tipos de conversor">
+          <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" data-converter="USD">USD</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-converter="EUR">EUROS</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-converter="USDT">USDT</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-converter="CUSTOM">MI TASA</button>
+        </div>
+
+        <div class="input-box">
+          <div class="input-row">
+            <span id="currency-symbol" class="currency-symbol">$</span>
+            <input
+              id="amount-input"
+              class="amount-input"
+              type="text"
+              inputmode="decimal"
+              value="1,00"
+              autocomplete="off"
+              aria-label="Monto a convertir"
+            >
+          </div>
+
+          <div class="rate-line">
+            <span id="rate-label" class="rate-label">Cambio de USD a BS: Cargando...</span>
+          </div>
+
+          <div class="actions-bar" role="group" aria-label="Acciones rápidas">
+            <button type="button" id="btn-clear" class="action-btn" title="Borrar" aria-label="Borrar monto">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 20H7L3 16a2 2 0 0 1 0-2.83L13.43 2.74a2 2 0 0 1 2.83 0l5.66 5.66a2 2 0 0 1 0 2.83L12 21"></path>
+                <path d="M18 13l-6-6"></path>
+              </svg>
+              <span>Borrar</span>
+            </button>
+
+            <button type="button" id="btn-copy" class="action-btn" title="Copiar resultado" aria-label="Copiar resultado">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+              <span>Copiar</span>
+            </button>
+
+            <button type="button" id="btn-refresh" class="action-btn" title="Refrescar tasas" aria-label="Refrescar tasas">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
+                <polyline points="21 3 21 9 15 9"></polyline>
+              </svg>
+              <span>Refrescar</span>
+            </button>
+
+            <button type="button" id="btn-share" class="action-btn" title="Compartir" aria-label="Compartir conversión">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="18" cy="5" r="3"></circle>
+                <circle cx="6" cy="12" r="3"></circle>
+                <circle cx="18" cy="19" r="3"></circle>
+                <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
+                <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+              </svg>
+              <span>Compartir</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="custom-rate-panel" class="custom-rate-panel is-hidden">
+          <label for="custom-rate-input" class="custom-rate-label">Tu tasa personalizada (Bs por unidad)</label>
+          <input
+            id="custom-rate-input"
+            class="custom-rate-input"
+            type="text"
+            inputmode="decimal"
+            placeholder="Ej: 62,50"
+          >
+        </div>
+
+        <div class="result-box">
+          <span class="result-caption">Equivalente en Bolívares</span>
+          <div id="result-value" class="result-value">Bs 0,00</div>
+          <div id="status-message" class="status-message" role="status" aria-live="polite"></div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <a id="privacy-link" class="privacy-link" href="politica-privacidad.pdf" target="_blank" rel="noopener noreferrer">
+        Políticas de privacidad (PDF)
+      </a>
+      <button type="button" id="replay-intro-btn" class="replay-btn">Repetir animación</button>
+    </footer>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
