@@ -115,13 +115,7 @@
         <section class="banks-section" aria-label="Acceso rápido a bancos">
           <span class="banks-caption">Acceso rápido a tu banco</span>
           <div class="banks-grid">
-            <a
-              class="bank-btn bank-bdv"
-              href="https://bdvenlinea.banvenez.com/"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Ir al Banco de Venezuela"
-            >
+            <button type="button" class="bank-btn bank-bdv" data-bank="bdv" aria-label="Ir al Banco de Venezuela">
               <span class="bank-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none">
                   <rect width="24" height="24" rx="7" fill="#d91e2a"/>
@@ -129,15 +123,9 @@
                 </svg>
               </span>
               <span class="bank-name">BDV</span>
-            </a>
+            </button>
 
-            <a
-              class="bank-btn bank-mercantil"
-              href="https://www30.mercantilbanco.com/"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Ir al Banco Mercantil"
-            >
+            <button type="button" class="bank-btn bank-mercantil" data-bank="mercantil" aria-label="Ir al Banco Mercantil">
               <span class="bank-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none">
                   <rect width="24" height="24" rx="7" fill="#003876"/>
@@ -145,15 +133,9 @@
                 </svg>
               </span>
               <span class="bank-name">Mercantil</span>
-            </a>
+            </button>
 
-            <a
-              class="bank-btn bank-bancamiga"
-              href="https://online.bancamiga.com/"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Ir a Bancamiga"
-            >
+            <button type="button" class="bank-btn bank-bancamiga" data-bank="bancamiga" aria-label="Ir a Bancamiga">
               <span class="bank-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none">
                   <rect width="24" height="24" rx="7" fill="#0b7a3e"/>
@@ -161,7 +143,60 @@
                 </svg>
               </span>
               <span class="bank-name">Bancamiga</span>
-            </a>
+            </button>
+          </div>
+        </section>
+
+        <section class="pm-section" aria-label="Datos bancarios para compartir">
+          <div class="pm-header">
+            <span class="pm-title">Mis datos de Pago Móvil</span>
+            <span class="pm-hint">Guardado en tu equipo</span>
+          </div>
+
+          <div class="pm-fields">
+            <input
+              id="pm-bank"
+              class="pm-input"
+              type="text"
+              placeholder="Banco (ej. Bancamiga / BDV)"
+              autocomplete="off"
+            >
+            <input
+              id="pm-phone"
+              class="pm-input"
+              type="tel"
+              inputmode="tel"
+              placeholder="Teléfono (ej. 04121234567)"
+              autocomplete="off"
+            >
+            <input
+              id="pm-id"
+              class="pm-input"
+              type="text"
+              inputmode="numeric"
+              placeholder="Cédula (ej. V-12345678)"
+              autocomplete="off"
+            >
+          </div>
+
+          <div class="pm-actions">
+            <button type="button" id="btn-pm-share" class="pm-btn pm-btn-primary">
+              Compartir datos
+            </button>
+            <button type="button" id="btn-pm-qr" class="pm-btn pm-btn-secondary">
+              Código QR
+            </button>
+          </div>
+
+          <div id="pm-qr-box" class="pm-qr-box is-hidden" aria-live="polite">
+            <canvas id="pm-qr-canvas" width="220" height="220" aria-label="Código QR de datos bancarios"></canvas>
+            <p id="pm-qr-summary" class="pm-qr-summary"></p>
+            <div class="pm-qr-actions">
+              <button type="button" id="btn-pm-qr-download" class="pm-btn pm-btn-primary">
+                Descargar QR
+              </button>
+              <button type="button" id="btn-pm-qr-close" class="pm-qr-close">Ocultar QR</button>
+            </div>
           </div>
         </section>
       </section>
