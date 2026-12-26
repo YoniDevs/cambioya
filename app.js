@@ -1,544 +1,556 @@
 (() => {
-  const STORAGE_KEYS = {
-    rates: "cambioya_rates_cache_v1",
-    customRate: "cambioya_custom_rate_v1",
-    viewMode: "cambioya_view_mode_v1",
-    splashSeen: "cambioya_splash_seen_v1"
-  };
+  const RATES_STORAGE_KEY = "cambioya_rates_v1";
+  const CUSTOM_RATE_KEY = "cambioya_custom_rate_v1";
+  const PM_STORAGE_KEY = "cambioya_pago_movil_v1";
 
-  const AUTO_REFRESH_MS = 15 * 60 * 1000; // 15 minutos
-  const RATE_EPSILON = 0.0001;
-
-  const CURRENCY_META = {
-    USD: { symbol: "$", label: "USD" },
-    EUR: { symbol: "€", label: "EUROS" },
-    USDT: { symbol: "₮", label: "USDT" },
-    CUSTOM: { symbol: "★", label: "MI TASA" }
-  };
-
-  // Respaldo local por si no hay conexión o la API tarda
   const FALLBACK_RATES = {
-    USD: 50.0,
-    EUR: 52.5,
-    USDT: 61.0,
-    updatedAt: "Respaldo local",
-    hasLiveBaseline: false
+    USD: 50,
+    EUR: 54,
+    USDT: 52
   };
 
-  const state = {
-    converter: "USD",
-    amountText: "1,00",
-    customRateText: "62,50",
-    viewMode: "auto",
-    rates: { ...FALLBACK_RATES },
-    isLoadingRates: false,
-    autoRefreshTimer: null,
-    userInteracted: false,
-    audioCtx: null,
-    toastTimer: null
+  const BANK_PORTALS = {
+    bdv: { name: "Banco de Venezuela", url: "https://bdvenlinea.banvenez.com/" },
+    mercantil: { name: "Mercantil", url: "https://www30.mercantilbanco.com/" },
+    bancamiga: { name: "Bancamiga", url: "https://online.bancamiga.com/" }
   };
 
-  const els = {
-    html: document.documentElement,
-    splash: document.getElementById("splash-overlay"),
-    shell: document.getElementById("app-shell"),
-    replayIntroBtn: document.getElementById("replay-intro-btn"),
-    modeButtons: Array.from(document.querySelectorAll(".mode-btn")),
-    tabButtons: Array.from(document.querySelectorAll(".tab-btn")),
-    symbol: document.getElementById("currency-symbol"),
-    amountInput: document.getElementById("amount-input"),
-    rateLabel: document.getElementById("rate-label"),
-    customRatePanel: document.getElementById("custom-rate-panel"),
-    customRateInput: document.getElementById("custom-rate-input"),
-    resultValue: document.getElementById("result-value"),
-    statusMessage: document.getElementById("status-message"),
-    btnClear: document.getElementById("btn-clear"),
-    btnCopy: document.getElementById("btn-copy"),
-    btnRefresh: document.getElementById("btn-refresh"),
-    btnShare: document.getElementById("btn-share"),
-    alertBanner: null,
-    alertText: null
+  const SYMBOLS = {
+    USD: "$",
+    EUR: "€",
+    USDT: "₮",
+    CUSTOM: "★"
   };
 
-  function ensureAlertBanner() {
-    if (els.alertBanner) return;
+  const LABELS = {
+    USD: "USD",
+    EUR: "EUR",
+    USDT: "USDT",
+    CUSTOM: "MI TASA"
+  };
 
-    const banner = document.createElement("div");
-    banner.id = "rate-alert-banner";
-    banner.setAttribute("role", "alert");
-    banner.setAttribute("aria-live", "assertive");
-    banner.style.cssText = [
-      "position:fixed",
-      "top:16px",
-      "left:50%",
-      "transform:translate(-50%,-140%)",
-      "z-index:10000",
-      "width:min(92vw,460px)",
-      "padding:14px 16px",
-      "border-radius:18px",
-      "background:rgba(24,24,27,0.94)",
-      "color:#ffffff",
-      "backdrop-filter:blur(16px)",
-      "-webkit-backdrop-filter:blur(16px)",
-      "box-shadow:0 18px 40px rgba(0,0,0,0.28)",
-      "border:1px solid rgba(255,255,255,0.16)",
-      "display:flex",
-      "align-items:center",
-      "justify-content:space-between",
-      "gap:12px",
-      "font-size:0.88rem",
-      "font-weight:600",
-      "transition:transform 0.35s cubic-bezier(0.22,1,0.36,1),opacity 0.35s ease",
-      "opacity:0"
-    ].join(";");
+  let activeConverter = "USD";
+  let rates = { ...FALLBACK_RATES };
+  let customRate = 0;
+  let userInteracted = false;
 
-    const text = document.createElement("span");
-    text.id = "rate-alert-text";
-    text.style.lineHeight = "1.35";
+  const splashOverlay = document.getElementById("splash-overlay");
+  const appShell = document.getElementById("app-shell");
+  const amountInput = document.getElementById("amount-input");
+  const currencySymbol = document.getElementById("currency-symbol");
+  const rateLabel = document.getElementById("rate-label");
+  const resultValue = document.getElementById("result-value");
+  const statusMessage = document.getElementById("status-message");
+  const customRatePanel = document.getElementById("custom-rate-panel");
+  const customRateInput = document.getElementById("custom-rate-input");
 
-    const closeBtn = document.createElement("button");
-    closeBtn.type = "button";
-    closeBtn.textContent = "Cerrar";
-    closeBtn.style.cssText = [
-      "border:none",
-      "background:rgba(255,255,255,0.16)",
-      "color:#ffffff",
-      "font-family:inherit",
-      "font-size:0.76rem",
-      "font-weight:700",
-      "padding:6px 10px",
-      "border-radius:999px",
-      "cursor:pointer",
-      "flex-shrink:0"
-    ].join(";");
-
-    closeBtn.addEventListener("click", hideRateAlert);
-
-    banner.appendChild(text);
-    banner.appendChild(closeBtn);
-    document.body.appendChild(banner);
-
-    els.alertBanner = banner;
-    els.alertText = text;
+  function markUserInteraction() {
+    userInteracted = true;
   }
 
-  function hideRateAlert() {
-    if (!els.alertBanner) return;
-    els.alertBanner.style.transform = "translate(-50%,-140%)";
-    els.alertBanner.style.opacity = "0";
-    if (state.toastTimer) {
-      clearTimeout(state.toastTimer);
-      state.toastTimer = null;
-    }
-  }
-
-  function playAlertSound(direction = "up") {
-    if (!state.userInteracted) return;
-
+  function playAlertSound() {
+    if (!userInteracted) return;
     try {
-      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-      if (!AudioContextClass) return;
-
-      if (!state.audioCtx) {
-        state.audioCtx = new AudioContextClass();
-      }
-      if (state.audioCtx.state === "suspended") {
-        state.audioCtx.resume();
-      }
-
-      const now = state.audioCtx.currentTime;
-      const notes = direction === "down" ? [740, 554.37] : [587.33, 880];
-
-      notes.forEach((freq, idx) => {
-        const osc = state.audioCtx.createOscillator();
-        const gain = state.audioCtx.createGain();
-        osc.type = "triangle";
-        osc.frequency.setValueAtTime(freq, now + idx * 0.14);
-
-        gain.gain.setValueAtTime(0.0001, now + idx * 0.14);
-        gain.gain.exponentialRampToValueAtTime(0.14, now + idx * 0.14 + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.14 + 0.28);
-
-        osc.connect(gain);
-        gain.connect(state.audioCtx.destination);
-
-        osc.start(now + idx * 0.14);
-        osc.stop(now + idx * 0.14 + 0.3);
-      });
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = 880;
+      gain.gain.value = 0.04;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.12);
     } catch (_) {}
   }
 
-  function triggerSystemNotification(title, body) {
-    if (!("Notification" in window)) return;
-
-    if (Notification.permission === "granted") {
-      try {
-        new Notification(title, { body, silent: false });
-      } catch (_) {}
-    } else if (Notification.permission === "default" && state.userInteracted) {
-      Notification.requestPermission().then((perm) => {
-        if (perm === "granted") {
-          try {
-            new Notification(title, { body, silent: false });
-          } catch (_) {}
-        }
-      }).catch(() => {});
-    }
+  function setStatus(msg, type = "info") {
+    if (!statusMessage) return;
+    statusMessage.textContent = msg;
+    statusMessage.classList.toggle("is-error", type === "error");
   }
 
-  function notifyRateChanges(changes) {
-    if (!changes.length) return;
-
-    ensureAlertBanner();
-    const parts = changes.map((c) => {
-      const arrow = c.diff > 0 ? "subió" : "bajó";
-      return `${c.key} ${arrow} de ${formatRate(c.prev)} a ${formatRate(c.next)}`;
-    });
-
-    const summary = `CambioYa: ${parts.join(" • ")}`;
-    els.alertText.textContent = summary;
-    els.alertBanner.style.opacity = "1";
-    els.alertBanner.style.transform = "translate(-50%,0)";
-
-    if (state.toastTimer) clearTimeout(state.toastTimer);
-    state.toastTimer = setTimeout(hideRateAlert, 8000);
-
-    setStatus(summary, "info");
-
-    const mainChange = changes.find((c) => c.key === "USD") || changes[0];
-    playAlertSound(mainChange.diff >= 0 ? "up" : "down");
-    triggerSystemNotification("CambioYa — Tasa actualizada", parts.join(" | "));
+  function parseNumber(raw) {
+    if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
+    const cleaned = String(raw || "")
+      .trim()
+      .replace(/\s+/g, "")
+      .replace(/\.(?=\d{3}(?:,|$))/g, "")
+      .replace(",", ".");
+    const val = Number(cleaned);
+    return Number.isFinite(val) ? val : 0;
   }
 
-  function parseDecimal(raw) {
-    if (typeof raw !== "string") return 0;
-    const cleaned = raw.trim().replace(/\s+/g, "");
-    if (!cleaned) return 0;
-
-    // Soporta coma o punto decimal sin romper miles
-    let normalized = cleaned;
-    if (cleaned.includes(",") && cleaned.includes(".")) {
-      normalized =
-        cleaned.lastIndexOf(",") > cleaned.lastIndexOf(".")
-          ? cleaned.replace(/\./g, "").replace(",", ".")
-          : cleaned.replace(/,/g, "");
-    } else if (cleaned.includes(",")) {
-      normalized = cleaned.replace(",", ".");
-    }
-
-    const num = Number(normalized);
-    return Number.isFinite(num) && num >= 0 ? num : 0;
-  }
-
-  function formatNumber(value) {
-    const safe = Number.isFinite(value) ? value : 0;
-    return safe.toLocaleString("es-VE", {
+  function formatBs(num) {
+    return num.toLocaleString("es-VE", {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2
     });
   }
 
-  function formatBs(value) {
-    return "Bs " + formatNumber(value);
-  }
-
-  function formatRate(value) {
-    const safe = Number.isFinite(value) ? value : 0;
-    return safe.toLocaleString("es-VE", {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 4
-    });
-  }
-
-  function setStatus(msg, tone = "info") {
-    els.statusMessage.textContent = msg;
-    if (tone === "success") {
-      els.statusMessage.style.color = "#16a34a";
-    } else if (tone === "error") {
-      els.statusMessage.style.color = "#dc2626";
-    } else {
-      els.statusMessage.style.color = "#007aff";
-    }
-  }
-
   function getActiveRate() {
-    if (state.converter === "CUSTOM") {
-      return parseDecimal(state.customRateText);
-    }
-    return Number(state.rates[state.converter]) || 0;
+    if (activeConverter === "CUSTOM") return customRate;
+    return rates[activeConverter] || FALLBACK_RATES[activeConverter] || 0;
   }
 
-  function updateUI() {
-    const meta = CURRENCY_META[state.converter];
-    els.symbol.textContent = meta.symbol;
-
-    els.tabButtons.forEach((btn) => {
-      const active = btn.dataset.converter === state.converter;
-      btn.classList.toggle("is-active", active);
-      btn.setAttribute("aria-selected", String(active));
-    });
-
-    els.customRatePanel.classList.toggle("is-hidden", state.converter !== "CUSTOM");
-
-    const amount = parseDecimal(state.amountText);
+  function updateConversion() {
+    const amount = parseNumber(amountInput && amountInput.value);
     const rate = getActiveRate();
-    const totalBs = amount * rate;
+    const total = amount * rate;
 
-    if (state.converter === "USD") {
-      els.rateLabel.textContent = `Cambio de USD a BS: Bs ${formatRate(rate)}`;
-    } else if (state.converter === "EUR") {
-      els.rateLabel.textContent = `Cambio de EUROS a BS: Bs ${formatRate(rate)}`;
-    } else if (state.converter === "USDT") {
-      els.rateLabel.textContent = `Cambio de USDT a BS: Bs ${formatRate(rate)}`;
-    } else {
-      els.rateLabel.textContent = `Tu tasa personalizada: Bs ${formatRate(rate)}`;
+    if (currencySymbol) {
+      currencySymbol.textContent = SYMBOLS[activeConverter] || "$";
     }
-
-    els.resultValue.textContent = formatBs(totalBs);
+    if (rateLabel) {
+      rateLabel.textContent = rate > 0
+        ? `Cambio de ${LABELS[activeConverter]} a BS: ${formatBs(rate)}`
+        : `Cambio de ${LABELS[activeConverter]} a BS: Configura tu tasa`;
+    }
+    if (resultValue) {
+      resultValue.textContent = `Bs ${formatBs(total)}`;
+    }
   }
 
-  function applyViewMode(mode) {
-    state.viewMode = ["auto", "phone", "pc"].includes(mode) ? mode : "auto";
-    els.html.setAttribute("data-view-mode", state.viewMode);
-
-    els.modeButtons.forEach((btn) => {
-      btn.classList.toggle("is-active", btn.dataset.mode === state.viewMode);
-    });
-
+  function loadStoredRates() {
     try {
-      localStorage.setItem(STORAGE_KEYS.viewMode, state.viewMode);
-    } catch (_) {}
-  }
-
-  function loadSavedState() {
-    try {
-      const savedMode = localStorage.getItem(STORAGE_KEYS.viewMode);
-      if (savedMode) state.viewMode = savedMode;
-
-      const savedCustom = localStorage.getItem(STORAGE_KEYS.customRate);
-      if (savedCustom !== null) state.customRateText = savedCustom;
-
-      const savedRates = localStorage.getItem(STORAGE_KEYS.rates);
-      if (savedRates) {
-        const parsed = JSON.parse(savedRates);
-        state.rates = {
-          USD: Number(parsed.USD) || FALLBACK_RATES.USD,
-          EUR: Number(parsed.EUR) || FALLBACK_RATES.EUR,
-          USDT: Number(parsed.USDT) || FALLBACK_RATES.USDT,
-          updatedAt: parsed.updatedAt || FALLBACK_RATES.updatedAt,
-          hasLiveBaseline: Boolean(parsed.hasLiveBaseline)
-        };
+      const saved = JSON.parse(localStorage.getItem(RATES_STORAGE_KEY) || "null");
+      if (saved && saved.USD && saved.EUR && saved.USDT) {
+        rates = { ...FALLBACK_RATES, ...saved };
+      }
+      const savedCustom = parseNumber(localStorage.getItem(CUSTOM_RATE_KEY));
+      if (savedCustom > 0) {
+        customRate = savedCustom;
+        if (customRateInput) customRateInput.value = formatBs(customRate);
       }
     } catch (_) {}
-
-    els.customRateInput.value = state.customRateText;
-    applyViewMode(state.viewMode);
   }
 
-  async function fetchRates(showFeedback = false) {
-    if (state.isLoadingRates) return;
-    state.isLoadingRates = true;
-    if (showFeedback) setStatus("Actualizando tasas...", "info");
-
+  async function fetchRates(notifyOnChange = false) {
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 7000);
-
-      const res = await fetch("https://ve.dolarapi.com/v1/dolares", {
-        signal: controller.signal
-      });
-      clearTimeout(timeoutId);
-
-      if (!res.ok) throw new Error("Respuesta HTTP no válida");
+      const res = await fetch("https://ve.dolarapi.com/v1/dolares", { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP");
       const data = await res.json();
+      const next = { ...rates };
 
-      const oficial = Array.isArray(data)
-        ? data.find((item) => item.fuente === "oficial")
-        : null;
-      const paralelo = Array.isArray(data)
-        ? data.find((item) => item.fuente === "paralelo")
-        : null;
+      if (Array.isArray(data)) {
+        const oficial = data.find((x) => x.fuente === "oficial");
+        const paralelo = data.find((x) => x.fuente === "paralelo");
+        if (oficial && oficial.promedio) next.USD = Number(oficial.promedio);
+        if (paralelo && paralelo.promedio) next.USDT = Number(paralelo.promedio);
+      }
 
-      let eurRate = state.rates.EUR || FALLBACK_RATES.EUR;
       try {
-        const eurRes = await fetch("https://ve.dolarapi.com/v1/euros");
+        const eurRes = await fetch("https://ve.dolarapi.com/v1/euros", { cache: "no-store" });
         if (eurRes.ok) {
           const eurData = await eurRes.json();
-          const eurOficial = Array.isArray(eurData)
-            ? eurData.find((item) => item.fuente === "oficial")
+          const eurObj = Array.isArray(eurData)
+            ? eurData.find((x) => x.fuente === "oficial") || eurData[0]
             : eurData;
-          if (eurOficial && Number(eurOficial.promedio) > 0) {
-            eurRate = Number(eurOficial.promedio);
-          }
+          if (eurObj && eurObj.promedio) next.EUR = Number(eurObj.promedio);
         }
       } catch (_) {}
 
-      const prevRates = { ...state.rates };
-      const nextRates = {
-        USD: oficial && Number(oficial.promedio) > 0 ? Number(oficial.promedio) : state.rates.USD,
-        EUR: eurRate,
-        USDT: paralelo && Number(paralelo.promedio) > 0 ? Number(paralelo.promedio) : state.rates.USDT,
-        updatedAt: new Date().toLocaleTimeString("es-VE", {
-          hour: "2-digit",
-          minute: "2-digit"
-        }),
-        hasLiveBaseline: true
-      };
+      const changed =
+        Math.abs(next.USD - rates.USD) > 0.001 ||
+        Math.abs(next.EUR - rates.EUR) > 0.001 ||
+        Math.abs(next.USDT - rates.USDT) > 0.001;
 
-      const changes = [];
-      if (prevRates.hasLiveBaseline) {
-        ["USD", "EUR", "USDT"].forEach((key) => {
-          const diff = nextRates[key] - prevRates[key];
-          if (Math.abs(diff) >= RATE_EPSILON) {
-            changes.push({ key, prev: prevRates[key], next: nextRates[key], diff });
-          }
-        });
-      }
+      rates = next;
+      localStorage.setItem(RATES_STORAGE_KEY, JSON.stringify(rates));
+      updateConversion();
+      setStatus("Tasas actualizadas", "success");
 
-      state.rates = nextRates;
-      try {
-        localStorage.setItem(STORAGE_KEYS.rates, JSON.stringify(nextRates));
-      } catch (_) {}
-
-      updateUI();
-
-      if (changes.length > 0) {
-        notifyRateChanges(changes);
-      } else if (showFeedback) {
-        setStatus(`Tasas sin cambios (${nextRates.updatedAt})`, "success");
+      if (notifyOnChange && changed) {
+        playAlertSound();
+        if ("Notification" in window && Notification.permission === "granted") {
+          new Notification("CambioYa", { body: "Se detectó una actualización en las tasas." });
+        }
       }
     } catch (_) {
-      updateUI();
-      if (showFeedback) {
-        setStatus("Sin conexión a API; usando última tasa guardada.", "error");
-      }
-    } finally {
-      state.isLoadingRates = false;
+      updateConversion();
+      setStatus("Usando respaldo local", "error");
     }
   }
 
-  function startAutoRefresh() {
-    stopAutoRefresh();
-    state.autoRefreshTimer = setInterval(() => {
-      if (document.visibilityState === "visible") {
-        fetchRates(false);
-      }
-    }, AUTO_REFRESH_MS);
-  }
-
-  function stopAutoRefresh() {
-    if (state.autoRefreshTimer !== null) {
-      clearInterval(state.autoRefreshTimer);
-      state.autoRefreshTimer = null;
-    }
-  }
-
-  function runSplashIntro(force = false) {
-    let alreadySeen = false;
-    try {
-      alreadySeen = sessionStorage.getItem(STORAGE_KEYS.splashSeen) === "1";
-    } catch (_) {}
-
-    if (alreadySeen && !force) {
-      els.splash.classList.add("is-hidden");
-      els.shell.classList.remove("is-blurred");
-      return;
-    }
-
-    els.shell.classList.add("is-blurred");
-    els.splash.classList.remove("is-hidden");
-
-    const bloom = els.splash.querySelector(".splash-bloom");
-    const brand = els.splash.querySelector(".splash-brand");
-    [bloom, brand].forEach((node) => {
-      if (!node) return;
-      node.style.animation = "none";
-      void node.offsetHeight;
-      node.style.animation = "";
-    });
-
+  function runSplash() {
+    if (!splashOverlay || !appShell) return;
+    splashOverlay.classList.remove("is-done");
+    appShell.classList.add("is-blurred");
     setTimeout(() => {
-      els.splash.classList.add("is-hidden");
-      els.shell.classList.remove("is-blurred");
-      try {
-        sessionStorage.setItem(STORAGE_KEYS.splashSeen, "1");
-      } catch (_) {}
-    }, 1750);
+      splashOverlay.classList.add("is-done");
+      appShell.classList.remove("is-blurred");
+    }, 900);
   }
 
-  function markUserInteraction() {
-    if (state.userInteracted) return;
-    state.userInteracted = true;
-    if ("Notification" in window && Notification.permission === "default") {
-      Notification.requestPermission().catch(() => {});
-    }
-  }
-
-  function bindEvents() {
-    ["pointerdown", "keydown", "touchstart"].forEach((evt) => {
-      document.addEventListener(evt, markUserInteraction, { once: true, passive: true });
+  document.querySelectorAll(".mode-btn[data-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      markUserInteraction();
+      document.querySelectorAll(".mode-btn[data-mode]").forEach((b) => b.classList.remove("is-active"));
+      btn.classList.add("is-active");
+      document.documentElement.dataset.viewMode = btn.dataset.mode || "auto";
     });
+  });
 
-    els.modeButtons.forEach((btn) => {
-      btn.addEventListener("click", () => applyViewMode(btn.dataset.mode));
-    });
-
-    els.tabButtons.forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.converter = btn.dataset.converter;
-        setStatus("");
-        updateUI();
+  document.querySelectorAll(".tab-btn[data-converter]").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      markUserInteraction();
+      activeConverter = tab.dataset.converter || "USD";
+      document.querySelectorAll(".tab-btn[data-converter]").forEach((t) => {
+        const isActive = t === tab;
+        t.classList.toggle("is-active", isActive);
+        t.setAttribute("aria-selected", String(isActive));
       });
+      if (customRatePanel) {
+        customRatePanel.classList.toggle("is-hidden", activeConverter !== "CUSTOM");
+      }
+      updateConversion();
     });
+  });
 
-    els.amountInput.addEventListener("input", (e) => {
-      state.amountText = e.target.value;
-      updateUI();
+  if (amountInput) {
+    amountInput.addEventListener("input", () => {
+      markUserInteraction();
+      updateConversion();
     });
+  }
 
-    els.customRateInput.addEventListener("input", (e) => {
-      state.customRateText = e.target.value;
+  if (customRateInput) {
+    customRateInput.addEventListener("input", () => {
+      markUserInteraction();
+      customRate = parseNumber(customRateInput.value);
+      localStorage.setItem(CUSTOM_RATE_KEY, String(customRate));
+      updateConversion();
+    });
+  }
+
+  const btnClear = document.getElementById("btn-clear");
+  if (btnClear && amountInput) {
+    btnClear.addEventListener("click", () => {
+      markUserInteraction();
+      amountInput.value = "";
+      amountInput.focus();
+      updateConversion();
+    });
+  }
+
+  const btnCopy = document.getElementById("btn-copy");
+  if (btnCopy) {
+    btnCopy.addEventListener("click", async () => {
+      markUserInteraction();
+      const pureNumber = formatBs(parseNumber(amountInput && amountInput.value) * getActiveRate());
       try {
-        localStorage.setItem(STORAGE_KEYS.customRate, state.customRateText);
-      } catch (_) {}
-      updateUI();
-    });
-
-    els.btnClear.addEventListener("click", () => {
-      state.amountText = "";
-      els.amountInput.value = "";
-      els.amountInput.focus();
-      setStatus("Campo borrado", "info");
-      updateUI();
-    });
-
-    els.btnCopy.addEventListener("click", async () => {
-      const amount = parseDecimal(state.amountText);
-      const onlyNumber = formatNumber(amount * getActiveRate());
-
-      try {
-        await navigator.clipboard.writeText(onlyNumber);
-        setStatus(`Copiado: ${onlyNumber}`, "success");
+        await navigator.clipboard.writeText(pureNumber);
+        setStatus("Copiado", "success");
       } catch (_) {
-        setStatus("No se pudo copiar automáticamente", "error");
+        setStatus("No se pudo copiar", "error");
       }
     });
+  }
 
-    els.btnRefresh.addEventListener("click", () => {
-      fetchRates(true);
+  const btnRefresh = document.getElementById("btn-refresh");
+  if (btnRefresh) {
+    btnRefresh.addEventListener("click", () => {
+      markUserInteraction();
+      if ("Notification" in window && Notification.permission === "default") {
+        Notification.requestPermission().catch(() => {});
+      }
+      setStatus("Actualizando...", "info");
+      fetchRates(false);
     });
+  }
 
-    els.btnShare.addEventListener("click", async () => {
-      const amount = parseDecimal(state.amountText);
-      const onlyNumber = formatNumber(amount * getActiveRate());
+  const btnShare = document.getElementById("btn-share");
+  if (btnShare) {
+    btnShare.addEventListener("click", async () => {
+      markUserInteraction();
+      const pureNumber = formatBs(parseNumber(amountInput && amountInput.value) * getActiveRate());
+      if (navigator.share) {
+        try {
+          await navigator.share({ text: pureNumber });
+          return;
+        } catch (err) {
+          if (err && err.name === "AbortError") return;
+        }
+      }
+      try {
+        await navigator.clipboard.writeText(pureNumber);
+        setStatus("Copiado para compartir", "success");
+      } catch (_) {
+        setStatus("No se pudo compartir", "error");
+      }
+    });
+  }
+
+  const replayBtn = document.getElementById("replay-intro-btn");
+  if (replayBtn) {
+    replayBtn.addEventListener("click", () => {
+      markUserInteraction();
+      runSplash();
+    });
+  }
+
+  document.querySelectorAll(".bank-btn[data-bank]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const bank = BANK_PORTALS[btn.dataset.bank];
+      if (!bank) return;
+      markUserInteraction();
+      setStatus(`Abriendo ${bank.name}...`, "info");
+      window.open(bank.url, "_blank", "noopener,noreferrer");
+    });
+  });
+
+  const pmEls = {
+    bank: document.getElementById("pm-bank"),
+    phone: document.getElementById("pm-phone"),
+    id: document.getElementById("pm-id"),
+    btnShare: document.getElementById("btn-pm-share"),
+    btnQr: document.getElementById("btn-pm-qr"),
+    qrBox: document.getElementById("pm-qr-box"),
+    qrCanvas: document.getElementById("pm-qr-canvas"),
+    qrSummary: document.getElementById("pm-qr-summary"),
+    btnQrDownload: document.getElementById("btn-pm-qr-download"),
+    btnQrClose: document.getElementById("btn-pm-qr-close")
+  };
+
+  function loadPaymentDetails() {
+    if (!pmEls.bank || !pmEls.phone || !pmEls.id) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(PM_STORAGE_KEY) || "{}");
+      pmEls.bank.value = saved.bank || "";
+      pmEls.phone.value = saved.phone || "";
+      pmEls.id.value = saved.id || "";
+    } catch (_) {}
+  }
+
+  function savePaymentDetails() {
+    if (!pmEls.bank || !pmEls.phone || !pmEls.id) return { bank: "", phone: "", id: "" };
+    const payload = {
+      bank: pmEls.bank.value.trim(),
+      phone: pmEls.phone.value.trim(),
+      id: pmEls.id.value.trim()
+    };
+    try {
+      localStorage.setItem(PM_STORAGE_KEY, JSON.stringify(payload));
+    } catch (_) {}
+    return payload;
+  }
+
+  function buildPaymentText() {
+    const { bank, phone, id } = savePaymentDetails();
+    if (!bank && !phone && !id) return "";
+    return [
+      "Datos Pago Móvil",
+      bank ? `Banco: ${bank}` : null,
+      phone ? `Teléfono: ${phone}` : null,
+      id ? `Cédula: ${id}` : null
+    ].filter(Boolean).join("\n");
+  }
+
+  function buildQrMatrix(text) {
+    const bytes = new TextEncoder().encode(text);
+    const specs = [
+      { ver: 1, size: 21, total: 26, ec: 7, cap: 17 },
+      { ver: 2, size: 25, total: 44, ec: 10, cap: 32 },
+      { ver: 3, size: 29, total: 70, ec: 15, cap: 53 },
+      { ver: 4, size: 33, total: 100, ec: 20, cap: 78 }
+    ];
+    const spec = specs.find((s) => bytes.length <= s.cap);
+    if (!spec) return null;
+
+    const dataCodewords = spec.total - spec.ec;
+    const bits = [];
+    const pushBits = (val, len) => {
+      for (let i = len - 1; i >= 0; i--) bits.push((val >> i) & 1);
+    };
+
+    pushBits(0b0100, 4);
+    pushBits(bytes.length, 8);
+    bytes.forEach((b) => pushBits(b, 8));
+    pushBits(0, Math.min(4, dataCodewords * 8 - bits.length));
+    while (bits.length % 8 !== 0) bits.push(0);
+
+    const data = [];
+    for (let i = 0; i < bits.length; i += 8) {
+      let byte = 0;
+      for (let j = 0; j < 8; j++) byte = (byte << 1) | bits[i + j];
+      data.push(byte);
+    }
+    const pads = [0xec, 0x11];
+    let pIdx = 0;
+    while (data.length < dataCodewords) {
+      data.push(pads[pIdx % 2]);
+      pIdx++;
+    }
+
+    const exp = new Array(256);
+    const log = new Array(256);
+    let x = 1;
+    for (let i = 0; i < 255; i++) {
+      exp[i] = x;
+      log[x] = i;
+      x <<= 1;
+      if (x & 0x100) x ^= 0x11d;
+    }
+    const gfMul = (a, b) => (a === 0 || b === 0 ? 0 : exp[(log[a] + log[b]) % 255]);
+
+    let gen = [1];
+    for (let i = 0; i < spec.ec; i++) {
+      const next = new Array(gen.length + 1).fill(0);
+      for (let j = 0; j < gen.length; j++) {
+        next[j] ^= gen[j];
+        next[j + 1] ^= gfMul(gen[j], exp[i]);
+      }
+      gen = next;
+    }
+
+    const ecc = new Array(spec.ec).fill(0);
+    for (let i = 0; i < data.length; i++) {
+      const factor = data[i] ^ ecc[0];
+      ecc.shift();
+      ecc.push(0);
+      for (let j = 0; j < spec.ec; j++) {
+        ecc[j] ^= gfMul(gen[j + 1], factor);
+      }
+    }
+
+    const cw = data.concat(ecc);
+    const size = spec.size;
+    const grid = Array.from({ length: size }, () => Array(size).fill(null));
+    const reserved = Array.from({ length: size }, () => Array(size).fill(false));
+
+    const placeFinder = (r, c) => {
+      for (let dy = -1; dy <= 7; dy++) {
+        for (let dx = -1; dx <= 7; dx++) {
+          const rr = r + dy;
+          const cc = c + dx;
+          if (rr < 0 || rr >= size || cc < 0 || cc >= size) continue;
+          const isBorder = dy === -1 || dy === 7 || dx === -1 || dx === 7;
+          const isOuter = dy === 0 || dy === 6 || dx === 0 || dx === 6;
+          const isCenter = dy >= 2 && dy <= 4 && dx >= 2 && dx <= 4;
+          grid[rr][cc] = !isBorder && (isOuter || isCenter);
+          reserved[rr][cc] = true;
+        }
+      }
+    };
+
+    placeFinder(0, 0);
+    placeFinder(0, size - 7);
+    placeFinder(size - 7, 0);
+
+    if (spec.ver >= 2) {
+      const pos = size - 7;
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const rr = pos + dy;
+          const cc = pos + dx;
+          grid[rr][cc] = Math.max(Math.abs(dy), Math.abs(dx)) !== 1;
+          reserved[rr][cc] = true;
+        }
+      }
+    }
+
+    for (let i = 8; i < size - 8; i++) {
+      const val = i % 2 === 0;
+      if (!reserved[6][i]) { grid[6][i] = val; reserved[6][i] = true; }
+      if (!reserved[i][6]) { grid[i][6] = val; reserved[i][6] = true; }
+    }
+    grid[size - 8][8] = true;
+    reserved[size - 8][8] = true;
+
+    for (let i = 0; i < 9; i++) {
+      if (i < size) { reserved[8][i] = true; reserved[i][8] = true; }
+      if (i < 8) { reserved[8][size - 1 - i] = true; reserved[size - 1 - i][8] = true; }
+    }
+
+    let bitIdx = 0;
+    const totalBits = cw.length * 8;
+    let dir = -1;
+    for (let col = size - 1; col > 0; col -= 2) {
+      if (col === 6) col--;
+      for (let rowOffset = 0; rowOffset < size; rowOffset++) {
+        const r = dir === -1 ? size - 1 - rowOffset : rowOffset;
+        for (let cOffset = 0; cOffset < 2; cOffset++) {
+          const c = col - cOffset;
+          if (reserved[r][c]) continue;
+          let dark = false;
+          if (bitIdx < totalBits) {
+            dark = ((cw[bitIdx >> 3] >> (7 - (bitIdx & 7))) & 1) === 1;
+            bitIdx++;
+          }
+          if ((r + c) % 2 === 0) dark = !dark;
+          grid[r][c] = dark;
+        }
+      }
+      dir *= -1;
+    }
+
+    const fmtBits = [1,1,1,0,1,1,1,1,1,0,0,0,1,0,0];
+    for (let i = 0; i < 6; i++) grid[8][i] = fmtBits[i] === 1;
+    grid[8][7] = fmtBits[6] === 1;
+    grid[8][8] = fmtBits[7] === 1;
+    grid[7][8] = fmtBits[8] === 1;
+    for (let i = 9; i < 15; i++) grid[14 - i][8] = fmtBits[i] === 1;
+    for (let i = 0; i < 8; i++) grid[size - 1 - i][8] = fmtBits[i] === 1;
+    for (let i = 8; i < 15; i++) grid[8][size - 15 + i] = fmtBits[i] === 1;
+
+    return grid;
+  }
+
+  function renderPaymentQr(text) {
+    if (!pmEls.qrCanvas || !pmEls.qrBox || !pmEls.qrSummary) return false;
+    const matrix = buildQrMatrix(text);
+    if (!matrix) return false;
+
+    const ctx = pmEls.qrCanvas.getContext("2d");
+    const canvasSize = pmEls.qrCanvas.width;
+    const quiet = 2;
+    const total = matrix.length + quiet * 2;
+    const cell = canvasSize / total;
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvasSize, canvasSize);
+    ctx.fillStyle = "#0f172a";
+
+    for (let r = 0; r < matrix.length; r++) {
+      for (let c = 0; c < matrix.length; c++) {
+        if (matrix[r][c]) {
+          ctx.fillRect(
+            Math.floor((c + quiet) * cell),
+            Math.floor((r + quiet) * cell),
+            Math.ceil(cell),
+            Math.ceil(cell)
+          );
+        }
+      }
+    }
+
+    pmEls.qrSummary.textContent = text;
+    pmEls.qrBox.classList.remove("is-hidden");
+    return true;
+  }
+
+  loadPaymentDetails();
+
+  [pmEls.bank, pmEls.phone, pmEls.id].forEach((input) => {
+    if (!input) return;
+    input.addEventListener("input", savePaymentDetails);
+  });
+
+  if (pmEls.btnShare) {
+    pmEls.btnShare.addEventListener("click", async () => {
+      markUserInteraction();
+      const text = buildPaymentText();
+      if (!text) {
+        setStatus("Ingresa al menos banco, teléfono o cédula.", "error");
+        return;
+      }
 
       if (navigator.share) {
         try {
-          await navigator.share({
-            title: "CambioYa",
-            text: onlyNumber
-          });
-          setStatus(`Compartido: ${onlyNumber}`, "success");
+          await navigator.share({ title: "Datos Pago Móvil", text });
+          setStatus("Datos bancarios compartidos", "success");
           return;
         } catch (err) {
           if (err && err.name === "AbortError") return;
@@ -546,28 +558,64 @@
       }
 
       try {
-        await navigator.clipboard.writeText(onlyNumber);
-        setStatus(`Copiado para compartir: ${onlyNumber}`, "success");
+        await navigator.clipboard.writeText(text);
+        setStatus("Datos copiados para compartir", "success");
       } catch (_) {
-        setStatus("Compartir no disponible en este navegador", "error");
-      }
-    });
-
-    els.replayIntroBtn.addEventListener("click", () => {
-      runSplashIntro(true);
-    });
-
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") {
-        fetchRates(false);
+        setStatus("No se pudieron compartir los datos", "error");
       }
     });
   }
 
-  loadSavedState();
-  bindEvents();
-  updateUI();
-  runSplashIntro(false);
+  if (pmEls.btnQr) {
+    pmEls.btnQr.addEventListener("click", () => {
+      markUserInteraction();
+      const text = buildPaymentText();
+      if (!text) {
+        setStatus("Completa los datos para generar el QR.", "error");
+        return;
+      }
+      if (!renderPaymentQr(text)) {
+        setStatus("Texto demasiado largo para el QR; usa Compartir.", "error");
+        return;
+      }
+      setStatus("Código QR listo para escanear", "success");
+    });
+  }
+
+  if (pmEls.btnQrDownload && pmEls.qrCanvas) {
+    pmEls.btnQrDownload.addEventListener("click", () => {
+      markUserInteraction();
+      if (!pmEls.qrBox || pmEls.qrBox.classList.contains("is-hidden")) {
+        setStatus("Primero genera el código QR.", "error");
+        return;
+      }
+
+      try {
+        const link = document.createElement("a");
+        link.download = "cambioya-pago-movil-qr.png";
+        link.href = pmEls.qrCanvas.toDataURL("image/png");
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setStatus("QR descargado en PNG", "success");
+      } catch (_) {
+        setStatus("No se pudo descargar el QR en este navegador", "error");
+      }
+    });
+  }
+
+  if (pmEls.btnQrClose && pmEls.qrBox) {
+    pmEls.btnQrClose.addEventListener("click", () => {
+      pmEls.qrBox.classList.add("is-hidden");
+    });
+  }
+
+  loadStoredRates();
+  updateConversion();
+  runSplash();
   fetchRates(false);
-  startAutoRefresh();
+
+  setInterval(() => {
+    if (!document.hidden) fetchRates(true);
+  }, 15 * 60 * 1000);
 })();
